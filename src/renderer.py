@@ -1,0 +1,266 @@
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+import requests
+from PIL import Image, ImageDraw, ImageFont
+
+from src.config import (
+    FONT_DIR,
+    IRAN_TIMEZONE,
+    LOGO_CACHE_DIR,
+    MAX_MATCHES_PER_PAGE,
+    OUTPUT_DIR,
+    POSTER_WIDTH,
+)
+from src.formatters import competition_title, final_score, kickoff_label, persian_digits
+
+try:
+    import arabic_reshaper
+    from bidi.algorithm import get_display
+except ImportError:  # Tests and fallback environments can still render Latin labels.
+    arabic_reshaper = None
+    get_display = None
+
+
+BACKGROUND = "#0B1220"
+PANEL = "#121D2E"
+PANEL_ALT = "#172438"
+TEXT = "#F4F7FB"
+MUTED = "#A9B6C8"
+ACCENT = "#42C7A5"
+LINE = "#26364B"
+
+_FONT_DOWNLOAD_ATTEMPTED: set[str] = set()
+
+FONT_URLS = {
+    "regular": "https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/ttf/Vazirmatn-Regular.ttf",
+    "bold": "https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/ttf/Vazirmatn-Bold.ttf",
+}
+
+
+def _shape(text: str) -> str:
+    if arabic_reshaper is None or get_display is None:
+        return text
+    return get_display(arabic_reshaper.reshape(text))
+
+
+def _ensure_font_file(weight: str) -> Path | None:
+    FONT_DIR.mkdir(parents=True, exist_ok=True)
+    path = FONT_DIR / f"Vazirmatn-{weight.title()}.ttf"
+    if path.exists() and path.stat().st_size > 20_000:
+        return path
+    if weight in _FONT_DOWNLOAD_ATTEMPTED:
+        return None
+    _FONT_DOWNLOAD_ATTEMPTED.add(weight)
+    try:
+        response = requests.get(FONT_URLS[weight], timeout=20)
+        response.raise_for_status()
+        if len(response.content) < 20_000:
+            return None
+        path.write_bytes(response.content)
+        return path
+    except (requests.RequestException, OSError) as exc:
+        print(f"[RENDER] Persian font download failed ({weight}): {exc}")
+        return None
+
+
+def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    path = _ensure_font_file("bold" if bold else "regular")
+    if path:
+        try:
+            return ImageFont.truetype(str(path), size=size)
+        except OSError:
+            pass
+    # DejaVu Sans is present on GitHub's Ubuntu runners; it is a fallback only.
+    fallback = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    try:
+        return ImageFont.truetype(fallback, size=size)
+    except OSError:
+        return ImageFont.load_default()
+
+
+def _draw_fa(
+    draw: ImageDraw.ImageDraw,
+    xy: tuple[int, int],
+    text: str,
+    font: ImageFont.ImageFont,
+    fill: str,
+    anchor: str = "mm",
+) -> None:
+    draw.text(xy, _shape(str(text)), font=font, fill=fill, anchor=anchor)
+
+
+def _fit_font(draw: ImageDraw.ImageDraw, text: str, max_width: int, base_size: int = 25) -> ImageFont.ImageFont:
+    size = base_size
+    while size > 16:
+        candidate = _font(size, bold=True)
+        if draw.textbbox((0, 0), text, font=candidate)[2] <= max_width:
+            return candidate
+        size -= 1
+    return _font(16, bold=True)
+
+
+def _team_logo(url: str | None, team_id: Any) -> Image.Image | None:
+    if not url:
+        return None
+    LOGO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    safe_id = str(team_id or "unknown").replace("/", "_")
+    path = LOGO_CACHE_DIR / f"{safe_id}.png"
+    if not path.exists():
+        try:
+            response = requests.get(url, timeout=12, headers={"User-Agent": "Mozilla/5.0"})
+            response.raise_for_status()
+            if not response.content:
+                return None
+            path.write_bytes(response.content)
+        except (requests.RequestException, OSError) as exc:
+            print(f"[RENDER] Team logo unavailable ({safe_id}): {exc}")
+            return None
+    try:
+        with Image.open(path) as source:
+            logo = source.convert("RGBA")
+            logo.thumbnail((66, 66), Image.Resampling.LANCZOS)
+            return logo
+    except OSError:
+        path.unlink(missing_ok=True)
+        return None
+
+
+def _paste_team(
+    canvas: Image.Image,
+    draw: ImageDraw.ImageDraw,
+    team: dict[str, Any],
+    *,
+    side: str,
+    center_y: int,
+) -> None:
+    name = str(team.get("name") or "نامشخص")
+    logo = _team_logo(team.get("logo"), team.get("id"))
+    if side == "home":
+        logo_x = 922
+        name_x = 895
+        anchor = "rm"
+        max_width = 285
+    else:
+        logo_x = 92
+        name_x = 180
+        anchor = "lm"
+        max_width = 285
+
+    if logo:
+        y = center_y - logo.height // 2
+        canvas.paste(logo, (logo_x, y), logo)
+    else:
+        circle_x = logo_x + 33
+        draw.ellipse((circle_x - 27, center_y - 27, circle_x + 27, center_y + 27), fill="#263A52")
+        initials = name[:1].upper() if name else "?"
+        draw.text((circle_x, center_y), initials, font=_font(23, bold=True), fill=TEXT, anchor="mm")
+
+    display_name = name if len(name) <= 27 else name[:25].rstrip() + "…"
+    team_font = _fit_font(draw, display_name, max_width, 25)
+    draw.text((name_x, center_y), display_name, font=team_font, fill=TEXT, anchor=anchor)
+
+
+def _match_card(canvas: Image.Image, item: dict[str, Any], kind: str, y: int) -> int:
+    draw = ImageDraw.Draw(canvas)
+    x0, x1 = 48, POSTER_WIDTH - 48
+    height = 112
+    draw.rounded_rectangle((x0, y, x1, y + height), radius=20, fill=PANEL, outline=LINE, width=2)
+    center_y = y + 49
+    teams = item.get("teams") or {}
+    _paste_team(canvas, draw, teams.get("home") or {}, side="home", center_y=center_y)
+    _paste_team(canvas, draw, teams.get("away") or {}, side="away", center_y=center_y)
+
+    if kind == "fixtures":
+        label = kickoff_label(item)
+        _draw_fa(draw, (540, center_y), label, _font(31, bold=True), ACCENT)
+    else:
+        score, note = final_score(item)
+        _draw_fa(draw, (540, center_y - (8 if note else 0)), score, _font(34, bold=True), ACCENT)
+        if note:
+            _draw_fa(draw, (540, y + 88), note, _font(17), MUTED)
+
+    league = item.get("league") or {}
+    round_name = league.get("round")
+    if round_name:
+        _draw_fa(draw, (POSTER_WIDTH - 70, y + height - 12), str(round_name), _font(12), MUTED, anchor="rd")
+    return y + height
+
+
+def _group_chunks(items: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    return [items[index : index + MAX_MATCHES_PER_PAGE] for index in range(0, len(items), MAX_MATCHES_PER_PAGE)]
+
+
+def render_report(
+    items: list[dict[str, Any]],
+    *,
+    kind: str,
+    report_date: date,
+    output_dir: Path | None = None,
+) -> list[Path]:
+    if kind not in {"fixtures", "results"}:
+        raise ValueError(f"Unsupported report kind: {kind}")
+    if not items:
+        return []
+
+    out_dir = output_dir or OUTPUT_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pages = _group_chunks(items)
+    outputs: list[Path] = []
+
+    for page_index, page_items in enumerate(pages, start=1):
+        grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        for item in page_items:
+            league = item.get("league") or {}
+            grouped[(str(league.get("name") or "رقابت نامشخص"), str(league.get("country") or ""))].append(item)
+
+        title = "مسابقات ۲۴ ساعت آینده" if kind == "fixtures" else "نتایج مسابقات روز"
+        sub = f"تاریخ مبنا: {persian_digits(report_date.isoformat())}"
+        if kind == "fixtures":
+            sub = f"از ساعت ۰۹:۰۰ روز {persian_digits(report_date.isoformat())} تا ۰۹:۰۰ روز بعد"
+
+        header_height = 230
+        group_header_height = 62
+        card_height = 112
+        gap = 14
+        group_gaps = max(0, len(grouped) - 1) * 10
+        height = header_height + len(page_items) * (card_height + gap) + len(grouped) * group_header_height + group_gaps + 40
+        canvas = Image.new("RGB", (POSTER_WIDTH, height), BACKGROUND)
+        draw = ImageDraw.Draw(canvas)
+
+        draw.rounded_rectangle((48, 42, POSTER_WIDTH - 48, 186), radius=28, fill=PANEL_ALT, outline=LINE, width=2)
+        draw.rounded_rectangle((POSTER_WIDTH // 2 - 42, 63, POSTER_WIDTH // 2 + 42, 70), radius=4, fill=ACCENT)
+        _draw_fa(draw, (POSTER_WIDTH // 2, 112), title, _font(43, bold=True), TEXT)
+        _draw_fa(draw, (POSTER_WIDTH // 2, 157), sub, _font(20), MUTED)
+
+        y = header_height
+        for (league_name, country), matches in grouped.items():
+            sample_league = matches[0].get("league") or {}
+            persian_name = competition_title(sample_league)
+            if country:
+                label = f"{persian_name}  |  {country}"
+            else:
+                label = persian_name
+            draw.rounded_rectangle((48, y, POSTER_WIDTH - 48, y + 50), radius=14, fill="#1C2B40")
+            draw.rounded_rectangle((POSTER_WIDTH - 64, y + 10, POSTER_WIDTH - 57, y + 40), radius=3, fill=ACCENT)
+            _draw_fa(draw, (POSTER_WIDTH - 82, y + 25), label, _font(22, bold=True), TEXT, anchor="rm")
+            y += group_header_height
+            for item in matches:
+                y = _match_card(canvas, item, kind, y)
+                y += gap
+            y += 10
+
+        footer = "منبع داده: API-Football"
+        _draw_fa(draw, (POSTER_WIDTH // 2, height - 20), footer, _font(14), MUTED)
+        suffix = f"_page{page_index}" if len(pages) > 1 else ""
+        out_path = out_dir / f"{kind}_{report_date.isoformat()}{suffix}.png"
+        canvas.save(out_path, format="PNG", optimize=True)
+        outputs.append(out_path)
+        print(f"[RENDER] Wrote {out_path}")
+
+    return outputs

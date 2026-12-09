@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import argparse
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from src.api_client import ApiFootballClient
+from src.config import IRAN_TIMEZONE
+from src.renderer import render_report
+from src.selector import filter_final_results, filter_fixtures_window, fixtures_window
+from src.telegram import send_images
+
+
+def _parse_report_date(value: str | None, kind: str) -> date:
+    if value:
+        try:
+            return date.fromisoformat(value)
+        except ValueError as exc:
+            raise SystemExit(f"Invalid --date '{value}'. Expected YYYY-MM-DD.") from exc
+    today = datetime.now(IRAN_TIMEZONE).date()
+    return today if kind == "fixtures" else today - timedelta(days=1)
+
+
+def run_report(kind: str, report_date: date, send_to_telegram: bool) -> list[Path]:
+    client = ApiFootballClient()
+
+    if kind == "fixtures":
+        start, end = fixtures_window(report_date)
+        # The 09:00-to-09:00 window can cross midnight, so request both local
+        # dates once and filter the exact interval locally.
+        raw: list[dict] = []
+        for requested_day in sorted({start.date(), (end - timedelta(seconds=1)).date()}):
+            raw.extend(client.fetch_fixtures(requested_day.isoformat()))
+        matches = filter_fixtures_window(raw, report_date)
+        print(
+            f"[FIXTURES] Window {start.isoformat()} -> {end.isoformat()}; "
+            f"selected {len(matches)} matches."
+        )
+    elif kind == "results":
+        raw = client.fetch_fixtures(report_date.isoformat())
+        matches = filter_final_results(raw, report_date)
+        print(f"[RESULTS] {report_date.isoformat()}: selected {len(matches)} final matches.")
+    else:
+        raise ValueError(f"Unknown report kind: {kind}")
+
+    if not matches:
+        print(f"[REPORT] No qualifying {kind} matches for {report_date.isoformat()}; nothing will be sent.")
+        return []
+
+    output_paths = render_report(matches, kind=kind, report_date=report_date)
+    if send_to_telegram:
+        caption = (
+            f"📅 مسابقات ۲۴ ساعت آینده | {report_date.isoformat()}"
+            if kind == "fixtures"
+            else f"⚽ نتایج مسابقات | {report_date.isoformat()}"
+        )
+        send_images(output_paths, caption)
+    return output_paths
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Daily API-Football reports for Telegram.")
+    parser.add_argument("report", choices=("fixtures", "results"), help="Report type to create.")
+    parser.add_argument("--date", help="Base date in YYYY-MM-DD format (Iran local date).")
+    parser.add_argument(
+        "--send-telegram",
+        action="store_true",
+        help="Send generated report image(s) to TELEGRAM_CHAT_ID.",
+    )
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+    report_date = _parse_report_date(args.date, args.report)
+    run_report(args.report, report_date, args.send_telegram)
+
+
+if __name__ == "__main__":
+    main()
