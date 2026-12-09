@@ -27,6 +27,9 @@ except ImportError:  # Tests and fallback environments can still render Latin la
     get_display = None
 
 
+BRAND_LOGO_PATH = Path(__file__).resolve().parent / "assets" / "hooshball_logo.jpg"
+CHANNEL_URL = "T.me/Hooshball"
+
 BACKGROUND = "#0B1220"
 PANEL = "#121D2E"
 PANEL_ALT = "#172438"
@@ -255,13 +258,24 @@ def render_report(
         card_height = 160
         gap = 14
         group_gaps = max(0, len(grouped) - 1) * 10
-        height = header_height + len(page_items) * (card_height + gap) + len(grouped) * group_header_height + group_gaps + 40
+        height = header_height + len(page_items) * (card_height + gap) + len(grouped) * group_header_height + group_gaps + 112
         canvas = Image.new("RGB", (POSTER_WIDTH, height), BACKGROUND)
         draw = ImageDraw.Draw(canvas)
 
         draw.rounded_rectangle((48, 42, POSTER_WIDTH - 48, 186), radius=28, fill=PANEL_ALT, outline=LINE, width=2)
-        draw.rounded_rectangle((POSTER_WIDTH // 2 - 42, 63, POSTER_WIDTH // 2 + 42, 70), radius=4, fill=ACCENT)
-        _draw_fa(draw, (POSTER_WIDTH // 2, 118), title, _font(43, bold=True), TEXT)
+        # Integrate the channel emblem into the poster header as a native brand element.
+        try:
+            with Image.open(BRAND_LOGO_PATH) as source_logo:
+                brand = source_logo.convert("RGBA")
+                brand.thumbnail((116, 116), Image.Resampling.LANCZOS)
+                mask = Image.new("L", brand.size, 0)
+                ImageDraw.Draw(mask).ellipse((0, 0, brand.width - 1, brand.height - 1), fill=255)
+                brand.putalpha(mask)
+                canvas.paste(brand, (70, 56), brand)
+        except (OSError, ValueError) as exc:
+            print(f"[RENDER] Channel logo unavailable: {exc}")
+        draw.rounded_rectangle((POSTER_WIDTH // 2 + 65, 63, POSTER_WIDTH // 2 + 149, 70), radius=4, fill=ACCENT)
+        _draw_fa(draw, (POSTER_WIDTH // 2 + 105, 118), title, _font(41, bold=True), TEXT)
 
         y = header_height
         for (league_name, country), matches in grouped.items():
@@ -274,6 +288,12 @@ def render_report(
                 y = _match_card(canvas, item, kind, y)
                 y += gap
             y += 10
+
+        # A consistent footer appears on every page, including multi-page reports.
+        footer_y = height - 76
+        draw.line((POSTER_WIDTH // 2 - 150, footer_y, POSTER_WIDTH // 2 + 150, footer_y), fill=LINE, width=2)
+        draw.rounded_rectangle((POSTER_WIDTH // 2 - 6, footer_y - 3, POSTER_WIDTH // 2 + 6, footer_y + 3), radius=3, fill=ACCENT)
+        draw.text((POSTER_WIDTH // 2, height - 38), CHANNEL_URL, font=_font(24, bold=True), fill=ACCENT, anchor="mm")
 
         suffix = f"_page{page_index}" if len(pages) > 1 else ""
         out_path = out_dir / f"{kind}_{report_date.isoformat()}{suffix}.png"
