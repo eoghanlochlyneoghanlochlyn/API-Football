@@ -52,7 +52,7 @@ def run_report(kind: str, report_date: date, send_to_telegram: bool) -> list[Pat
         caption = (
             "📅 برنامه ی مسابقات امروز \n\n🧠⚽️ @Hooshball"
             if kind == "fixtures"
-            else "⚽ نتایج مسابقات روز گذشته\n\n 🧠⚽️@Hooshball"
+            else "⚽ نتایج مسابقات روز گذشته\n\n 🧠⚽️ @Hooshball"
         )
         send_images(output_paths, caption)
     return output_paths
