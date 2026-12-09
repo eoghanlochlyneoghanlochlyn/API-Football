@@ -7,6 +7,7 @@ from pathlib import Path
 from src.api_client import ApiFootballClient
 from src.config import IRAN_TIMEZONE
 from src.renderer import render_report
+from src.report_state import mark_report_sent, report_was_sent
 from src.selector import filter_final_results, filter_fixtures_window, fixtures_window
 from src.telegram import send_images
 
@@ -22,6 +23,14 @@ def _parse_report_date(value: str | None, kind: str) -> date:
 
 
 def run_report(kind: str, report_date: date, send_to_telegram: bool) -> list[Path]:
+    report_date_key = report_date.isoformat()
+    if send_to_telegram and report_was_sent(kind, report_date_key):
+        print(
+            f"[REPORT] {kind} report for {report_date_key} was already sent; "
+            "skipping duplicate delivery."
+        )
+        return []
+
     client = ApiFootballClient()
 
     if kind == "fixtures":
@@ -55,6 +64,12 @@ def run_report(kind: str, report_date: date, send_to_telegram: bool) -> list[Pat
             else "⚽ نتایج مسابقات روز گذشته\n\n 🧠⚽️ @Hooshball"
         )
         send_images(output_paths, caption)
+        mark_report_sent(
+            kind,
+            report_date_key,
+            image_count=len(output_paths),
+        )
+        print(f"[REPORT] Recorded successful {kind} delivery for {report_date_key}.")
     return output_paths
 
 
