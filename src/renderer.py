@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import requests
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, features
 
 from src.config import (
     FONT_DIR,
@@ -43,8 +43,17 @@ FONT_URLS = {
 }
 
 
+def _has_raqm() -> bool:
+    """Whether Pillow can shape and lay out Arabic/Persian text natively."""
+    try:
+        return features.check_feature("raqm")
+    except (AttributeError, ValueError):
+        return False
+
+
 def _shape(text: str) -> str:
-    if arabic_reshaper is None or get_display is None:
+    # Without libraqm, use the explicit reshaping + bidi fallback.
+    if _has_raqm() or arabic_reshaper is None or get_display is None:
         return text
     return get_display(arabic_reshaper.reshape(text))
 
@@ -73,13 +82,15 @@ def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.I
     path = _ensure_font_file("bold" if bold else "regular")
     if path:
         try:
-            return ImageFont.truetype(str(path), size=size)
+            layout = ImageFont.Layout.RAQM if _has_raqm() else ImageFont.Layout.BASIC
+            return ImageFont.truetype(str(path), size=size, layout_engine=layout)
         except OSError:
             pass
     # DejaVu Sans is present on GitHub's Ubuntu runners; it is a fallback only.
     fallback = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
     try:
-        return ImageFont.truetype(fallback, size=size)
+        layout = ImageFont.Layout.RAQM if _has_raqm() else ImageFont.Layout.BASIC
+        return ImageFont.truetype(fallback, size=size, layout_engine=layout)
     except OSError:
         return ImageFont.load_default()
 
@@ -92,7 +103,14 @@ def _draw_fa(
     fill: str,
     anchor: str = "mm",
 ) -> None:
-    draw.text(xy, _shape(str(text)), font=font, fill=fill, anchor=anchor)
+    value = str(text)
+    if _has_raqm():
+        draw.text(
+            xy, value, font=font, fill=fill, anchor=anchor,
+            direction="rtl", language="fa",
+        )
+    else:
+        draw.text(xy, _shape(value), font=font, fill=fill, anchor=anchor)
 
 
 def _fit_font(draw: ImageDraw.ImageDraw, text: str, max_width: int, base_size: int = 25) -> ImageFont.ImageFont:
