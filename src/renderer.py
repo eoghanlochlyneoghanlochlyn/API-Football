@@ -344,7 +344,6 @@ def render_report(
     group_gap = 8
 
     for page_index, page_items in enumerate(pages, start=1):
-    for page_index, page_items in enumerate(pages, start=1):
         grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
         for item in page_items:
             league = item.get("league") or {}
@@ -389,8 +388,6 @@ def render_report(
 
         poster_height = non_card_height + len(page_items) * card_height
         canvas = Image.new("RGB", (POSTER_WIDTH, poster_height), BACKGROUND)
-        draw = ImageDraw.Draw(canvas)
-
         draw = ImageDraw.Draw(canvas)
 
         draw.rounded_rectangle(
