@@ -126,7 +126,7 @@ def _fit_font(draw: ImageDraw.ImageDraw, text: str, max_width: int, base_size: i
     return _font(11, bold=True)
 
 
-def _team_logo(url: str | None, team_id: Any) -> Image.Image | None:
+def _team_logo(url: str | None, team_id: Any, size: int = 132) -> Image.Image | None:
     if not url:
         return None
     LOGO_CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -145,7 +145,7 @@ def _team_logo(url: str | None, team_id: Any) -> Image.Image | None:
     try:
         with Image.open(path) as source:
             logo = source.convert("RGBA")
-            logo.thumbnail((132, 132), Image.Resampling.LANCZOS)
+            logo.thumbnail((size, size), Image.Resampling.LANCZOS)
             return logo
     except OSError:
         path.unlink(missing_ok=True)
@@ -159,59 +159,145 @@ def _paste_team(
     *,
     side: str,
     center_y: int,
+    card_left: int,
+    card_right: int,
+    logo_size: int,
+    scale: float,
 ) -> None:
     name = str(team.get("name") or "Unknown")
-    logo = _team_logo(team.get("logo"), team.get("id"))
+    logo = _team_logo(team.get("logo"), team.get("id"), size=logo_size)
+
+    # Keep the team/logo pair anchored to the outer side of each card.
     if side == "home":
-        logo_x = 856
-        name_x = 829
+        logo_center_x = card_right - 132
+        logo_x = logo_center_x - logo_size // 2
+        name_x = logo_x - int(16 * scale)
         anchor = "rm"
-        max_width = 285
+        max_width = name_x - (POSTER_WIDTH // 2 + int(70 * scale))
     else:
-        logo_x = 92
-        name_x = 246
+        logo_center_x = card_left + 132
+        logo_x = logo_center_x - logo_size // 2
+        name_x = logo_x + logo_size + int(16 * scale)
         anchor = "lm"
-        max_width = 285
+        max_width = POSTER_WIDTH // 2 - int(70 * scale) - name_x
 
     if logo:
-        y = center_y - logo.height // 2
-        canvas.paste(logo, (logo_x, y), logo)
+        logo_y = center_y - logo.height // 2
+        canvas.paste(logo, (logo_x, logo_y), logo)
     else:
-        circle_x = logo_x + 66
-        draw.ellipse((circle_x - 54, center_y - 54, circle_x + 54, center_y + 54), fill="#263A52")
+        radius = max(24, logo_size // 2 - 4)
+        draw.ellipse(
+            (
+                logo_center_x - radius,
+                center_y - radius,
+                logo_center_x + radius,
+                center_y + radius,
+            ),
+            fill="#263A52",
+        )
         initials = name[:1].upper() if name else "?"
-        draw.text((circle_x, center_y), initials, font=_font(34, bold=True), fill=TEXT, anchor="mm")
+        draw.text(
+            (logo_center_x, center_y),
+            initials,
+            font=_font(int(34 * scale), bold=True),
+            fill=TEXT,
+            anchor="mm",
+        )
 
-    display_name = name
-    # Keep team names clear of the centered kickoff/score column.
-    team_font = _fit_font(draw, display_name, 220, 33)
-    draw.text((name_x, center_y), display_name, font=team_font, fill=TEXT, anchor=anchor)
+    team_font = _fit_font(draw, name, max(90, int(max_width)), int(33 * scale))
+    draw.text((name_x, center_y), name, font=team_font, fill=TEXT, anchor=anchor)
 
 
-def _match_card(canvas: Image.Image, item: dict[str, Any], kind: str, y: int) -> int:
+def _match_card(
+    canvas: Image.Image,
+    item: dict[str, Any],
+    kind: str,
+    y: int,
+    *,
+    height: int,
+    margin: int,
+    scale: float,
+) -> int:
     draw = ImageDraw.Draw(canvas)
-    x0, x1 = 48, POSTER_WIDTH - 48
-    height = 160
-    draw.rounded_rectangle((x0, y, x1, y + height), radius=20, fill=PANEL, outline=LINE, width=2)
-    center_y = y + 80
+    x0, x1 = margin, POSTER_WIDTH - margin
+    draw.rounded_rectangle(
+        (x0, y, x1, y + height),
+        radius=max(16, int(20 * min(scale, 1.3))),
+        fill=PANEL,
+        outline=LINE,
+        width=2,
+    )
+    center_y = y + height // 2
+    logo_size = int(132 * scale)
     teams = item.get("teams") or {}
-    _paste_team(canvas, draw, teams.get("home") or {}, side="home", center_y=center_y)
-    _paste_team(canvas, draw, teams.get("away") or {}, side="away", center_y=center_y)
+    _paste_team(
+        canvas,
+        draw,
+        teams.get("home") or {},
+        side="home",
+        center_y=center_y,
+        card_left=x0,
+        card_right=x1,
+        logo_size=logo_size,
+        scale=scale,
+    )
+    _paste_team(
+        canvas,
+        draw,
+        teams.get("away") or {},
+        side="away",
+        center_y=center_y,
+        card_left=x0,
+        card_right=x1,
+        logo_size=logo_size,
+        scale=scale,
+    )
 
+    center_x = POSTER_WIDTH // 2
     if kind == "fixtures":
         label = kickoff_label(item)
-        _draw_fa(draw, (540, y + 66), label, _font(31, bold=True), ACCENT)
+        _draw_fa(
+            draw,
+            (center_x, center_y),
+            label,
+            _font(int(31 * scale), bold=True),
+            ACCENT,
+        )
     else:
         score, note = final_score(item)
-        _draw_fa(draw, (540, y + 66 - (8 if note else 0)), score, _font(34, bold=True), ACCENT)
+        score_y = center_y - (int(8 * scale) if note else 0)
+        _draw_fa(
+            draw,
+            (center_x, score_y),
+            score,
+            _font(int(34 * scale), bold=True),
+            ACCENT,
+        )
         if note:
-            _draw_fa(draw, (540, y + 132), note, _font(17), MUTED)
+            _draw_fa(
+                draw,
+                (center_x, center_y + int(42 * scale)),
+                note,
+                _font(max(15, int(17 * scale))),
+                MUTED,
+            )
 
     league = item.get("league") or {}
     round_name = league.get("round")
     if round_name:
-        round_font = _fit_font(draw, str(round_name), 300, 13)
-        draw.text((540, y + 132), str(round_name), font=round_font, fill=MUTED, anchor="mm")
+        round_font = _fit_font(
+            draw,
+            str(round_name),
+            POSTER_WIDTH - 220,
+            max(12, int(13 * scale)),
+        )
+        draw.text(
+            (center_x, y + height - int(28 * scale)),
+            str(round_name),
+            font=round_font,
+            fill=MUTED,
+            anchor="mm",
+        )
     return y + height
 
 
@@ -246,15 +332,18 @@ def render_report(
     pages = _group_chunks(items)
     outputs: list[Path] = []
 
-    # Keep every poster at the same dimensions. The cards and section headers
-    # retain their sizes; only the vertical gaps between match cards vary.
-    poster_height = 3000
+    # Card size responds to the number of matches on this page. Any room that
+    # would previously have become a large inter-card gap is now used by the cards.
     header_height = 205
     group_header_height = 62
-    card_height = 160
     footer_space = 112
-    group_gap = 10
+    target_poster_height = 3000
+    min_card_height = 180
+    max_card_height = 380
+    match_gap = 10
+    group_gap = 8
 
+    for page_index, page_items in enumerate(pages, start=1):
     for page_index, page_items in enumerate(pages, start=1):
         grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
         for item in page_items:
@@ -272,30 +361,36 @@ def render_report(
             else "نتایج مسابقات روز گذشته"
         )
 
+        match_gaps = max(0, len(page_items) - 1) * match_gap
         group_gaps = max(0, len(grouped) - 1) * group_gap
-        fixed_content_height = (
+        non_card_height = (
             header_height
             + len(grouped) * group_header_height
-            + len(page_items) * card_height
+            + match_gaps
             + group_gaps
             + footer_space
         )
-        remaining_space = poster_height - fixed_content_height
-        if remaining_space < 0:
-            raise ValueError(
-                f"Poster content exceeds fixed height: {len(page_items)} matches "
-                f"across {len(grouped)} competitions need {fixed_content_height}px "
-                f"but poster is {poster_height}px."
-            )
 
-        # Distribute available space uniformly between consecutive match cards.
-        match_gap = (
-            remaining_space / (len(page_items) - 1)
-            if len(page_items) > 1
-            else 0
+        calculated_card_height = (
+            target_poster_height - non_card_height
+        ) // len(page_items)
+        card_height = max(
+            min_card_height,
+            min(max_card_height, calculated_card_height),
         )
 
+        # Six matches get substantially taller cards, larger logos and type.
+        # Twelve matches use compact cards, but keep the same small 10px gap.
+        scale = 1.0 + (card_height - min_card_height) / (
+            max_card_height - min_card_height
+        ) * 0.55
+        width_growth = (scale - 1.0) / 0.55
+        card_margin = 48 - round(24 * width_growth)
+
+        poster_height = non_card_height + len(page_items) * card_height
         canvas = Image.new("RGB", (POSTER_WIDTH, poster_height), BACKGROUND)
+        draw = ImageDraw.Draw(canvas)
+
         draw = ImageDraw.Draw(canvas)
 
         draw.rounded_rectangle(
@@ -341,17 +436,17 @@ def render_report(
         for group_index, ((league_name, country), matches) in enumerate(grouped.items()):
             label = f"{league_name}  |  {country}" if country else league_name
             draw.rounded_rectangle(
-                (48, y, POSTER_WIDTH - 48, y + 50),
+                (card_margin, y, POSTER_WIDTH - card_margin, y + 50),
                 radius=14,
                 fill="#1C2B40",
             )
             draw.rounded_rectangle(
-                (POSTER_WIDTH - 64, y + 10, POSTER_WIDTH - 57, y + 40),
+                (POSTER_WIDTH - card_margin - 16, y + 10, POSTER_WIDTH - card_margin - 9, y + 40),
                 radius=3,
                 fill=ACCENT,
             )
             draw.text(
-                (POSTER_WIDTH - 82, y + 25),
+                (POSTER_WIDTH - card_margin - 34, y + 25),
                 label,
                 font=_fit_font(draw, label, POSTER_WIDTH - 180, 22),
                 fill=TEXT,
@@ -360,7 +455,15 @@ def render_report(
             y += group_header_height
 
             for item in matches:
-                y = _match_card(canvas, item, kind, y)
+                y = _match_card(
+                    canvas,
+                    item,
+                    kind,
+                    y,
+                    height=card_height,
+                    margin=card_margin,
+                    scale=scale,
+                )
                 match_index += 1
                 if match_index < len(page_items):
                     y = int(round(y + match_gap))
