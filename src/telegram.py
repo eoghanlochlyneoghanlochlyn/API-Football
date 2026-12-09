@@ -4,7 +4,7 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 import requests
 
@@ -93,7 +93,12 @@ def _send_photo(base_url: str, chat_id: str, path: Path, caption: str) -> None:
         raise TelegramError(f"Telegram rejected sendPhoto: {payload}")
 
 
-def send_images(paths: Sequence[Path], caption: str) -> None:
+def send_images(
+    paths: Sequence[Path],
+    caption: str,
+    *,
+    on_images_sent: Callable[[Sequence[Path]], None] | None = None,
+) -> None:
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
@@ -108,6 +113,8 @@ def send_images(paths: Sequence[Path], caption: str) -> None:
 
     if len(paths) == 1:
         _send_photo(base_url, chat_id, paths[0], caption)
+        if on_images_sent:
+            on_images_sent([paths[0]])
         print("[TELEGRAM] Sent one report image.")
         return
 
@@ -148,6 +155,8 @@ def send_images(paths: Sequence[Path], caption: str) -> None:
                 handle.close()
 
         if payload.get("ok"):
+            if on_images_sent:
+                on_images_sent(batch)
             print(f"[TELEGRAM] Sent image batch of {len(batch)}.")
             continue
 
@@ -160,5 +169,7 @@ def send_images(paths: Sequence[Path], caption: str) -> None:
         for index, path in enumerate(batch):
             image_caption = caption if offset == 0 and index == 0 else ""
             _send_photo(base_url, chat_id, path, image_caption)
+            if on_images_sent:
+                on_images_sent([path])
 
         print(f"[TELEGRAM] Sent {len(batch)} images individually.")
