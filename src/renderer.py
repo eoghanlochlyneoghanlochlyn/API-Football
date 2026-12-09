@@ -17,7 +17,7 @@ from src.config import (
     OUTPUT_DIR,
     POSTER_WIDTH,
 )
-from src.formatters import competition_title, final_score, kickoff_label, persian_digits
+from src.formatters import final_score, kickoff_label, persian_digits
 
 try:
     import arabic_reshaper
@@ -139,7 +139,7 @@ def _paste_team(
     side: str,
     center_y: int,
 ) -> None:
-    name = str(team.get("name") or "نامشخص")
+    name = str(team.get("name") or "Unknown")
     logo = _team_logo(team.get("logo"), team.get("id"))
     if side == "home":
         logo_x = 922
@@ -188,12 +188,22 @@ def _match_card(canvas: Image.Image, item: dict[str, Any], kind: str, y: int) ->
     league = item.get("league") or {}
     round_name = league.get("round")
     if round_name:
-        _draw_fa(draw, (POSTER_WIDTH - 70, y + height - 12), str(round_name), _font(12), MUTED, anchor="rd")
+        draw.text((POSTER_WIDTH - 70, y + height - 12), str(round_name), font=_font(12), fill=MUTED, anchor="rd")
     return y + height
 
 
 def _group_chunks(items: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
-    return [items[index : index + MAX_MATCHES_PER_PAGE] for index in range(0, len(items), MAX_MATCHES_PER_PAGE)]
+    if not items:
+        return []
+    page_count = (len(items) + MAX_MATCHES_PER_PAGE - 1) // MAX_MATCHES_PER_PAGE
+    base_size, remainder = divmod(len(items), page_count)
+    pages: list[list[dict[str, Any]]] = []
+    start = 0
+    for page_index in range(page_count):
+        page_size = base_size + (1 if page_index < remainder else 0)
+        pages.append(items[start : start + page_size])
+        start += page_size
+    return pages
 
 
 def render_report(
@@ -217,7 +227,7 @@ def render_report(
         grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
         for item in page_items:
             league = item.get("league") or {}
-            grouped[(str(league.get("name") or "رقابت نامشخص"), str(league.get("country") or ""))].append(item)
+            grouped[(str(league.get("name") or "Unknown competition"), str(league.get("country") or ""))].append(item)
 
         title = "مسابقات ۲۴ ساعت آینده" if kind == "fixtures" else "نتایج مسابقات روز"
         sub = f"تاریخ مبنا: {persian_digits(report_date.isoformat())}"
@@ -240,23 +250,16 @@ def render_report(
 
         y = header_height
         for (league_name, country), matches in grouped.items():
-            sample_league = matches[0].get("league") or {}
-            persian_name = competition_title(sample_league)
-            if country:
-                label = f"{persian_name}  |  {country}"
-            else:
-                label = persian_name
+            label = f"{league_name}  |  {country}" if country else league_name
             draw.rounded_rectangle((48, y, POSTER_WIDTH - 48, y + 50), radius=14, fill="#1C2B40")
             draw.rounded_rectangle((POSTER_WIDTH - 64, y + 10, POSTER_WIDTH - 57, y + 40), radius=3, fill=ACCENT)
-            _draw_fa(draw, (POSTER_WIDTH - 82, y + 25), label, _font(22, bold=True), TEXT, anchor="rm")
+            draw.text((POSTER_WIDTH - 82, y + 25), label, font=_fit_font(draw, label, POSTER_WIDTH - 180, 22), fill=TEXT, anchor="rm")
             y += group_header_height
             for item in matches:
                 y = _match_card(canvas, item, kind, y)
                 y += gap
             y += 10
 
-        footer = "منبع داده: API-Football"
-        _draw_fa(draw, (POSTER_WIDTH // 2, height - 20), footer, _font(14), MUTED)
         suffix = f"_page{page_index}" if len(pages) > 1 else ""
         out_path = out_dir / f"{kind}_{report_date.isoformat()}{suffix}.png"
         canvas.save(out_path, format="PNG", optimize=True)
