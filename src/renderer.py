@@ -115,12 +115,12 @@ def _draw_fa(
 
 def _fit_font(draw: ImageDraw.ImageDraw, text: str, max_width: int, base_size: int = 25) -> ImageFont.ImageFont:
     size = base_size
-    while size > 16:
+    while size > 11:
         candidate = _font(size, bold=True)
         if draw.textbbox((0, 0), text, font=candidate)[2] <= max_width:
             return candidate
         size -= 1
-    return _font(16, bold=True)
+    return _font(11, bold=True)
 
 
 def _team_logo(url: str | None, team_id: Any) -> Image.Image | None:
@@ -179,8 +179,9 @@ def _paste_team(
         initials = name[:1].upper() if name else "?"
         draw.text((circle_x, center_y), initials, font=_font(34, bold=True), fill=TEXT, anchor="mm")
 
-    display_name = name if len(name) <= 27 else name[:25].rstrip() + "…"
-    team_font = _fit_font(draw, display_name, max_width, 33)
+    display_name = name
+    # Keep team names clear of the centered kickoff/score column.
+    team_font = _fit_font(draw, display_name, 220, 33)
     draw.text((name_x, center_y), display_name, font=team_font, fill=TEXT, anchor=anchor)
 
 
@@ -196,17 +197,18 @@ def _match_card(canvas: Image.Image, item: dict[str, Any], kind: str, y: int) ->
 
     if kind == "fixtures":
         label = kickoff_label(item)
-        _draw_fa(draw, (540, center_y), label, _font(31, bold=True), ACCENT)
+        _draw_fa(draw, (540, y + 66), label, _font(31, bold=True), ACCENT)
     else:
         score, note = final_score(item)
-        _draw_fa(draw, (540, center_y - (8 if note else 0)), score, _font(34, bold=True), ACCENT)
+        _draw_fa(draw, (540, y + 66 - (8 if note else 0)), score, _font(34, bold=True), ACCENT)
         if note:
             _draw_fa(draw, (540, y + 132), note, _font(17), MUTED)
 
     league = item.get("league") or {}
     round_name = league.get("round")
     if round_name:
-        draw.text((POSTER_WIDTH - 70, y + height - 12), str(round_name), font=_font(12), fill=MUTED, anchor="rd")
+        round_font = _fit_font(draw, str(round_name), 300, 13)
+        draw.text((540, y + 132), str(round_name), font=round_font, fill=MUTED, anchor="mm")
     return y + height
 
 
@@ -247,12 +249,8 @@ def render_report(
             league = item.get("league") or {}
             grouped[(str(league.get("name") or "Unknown competition"), str(league.get("country") or ""))].append(item)
 
-        title = "مسابقات ۲۴ ساعت آینده" if kind == "fixtures" else "نتایج مسابقات روز"
-        sub = f"تاریخ مبنا: {persian_digits(report_date.isoformat())}"
-        if kind == "fixtures":
-            sub = f"از ساعت ۰۹:۰۰ روز {persian_digits(report_date.isoformat())} تا ۰۹:۰۰ روز بعد"
-
-        header_height = 230
+        title = "مسابقات ۲۴ ساعت آینده" if kind == "fixtures" else "نتایج مسابقات روز گذشته"
+        header_height = 205
         group_header_height = 62
         card_height = 160
         gap = 14
@@ -263,8 +261,7 @@ def render_report(
 
         draw.rounded_rectangle((48, 42, POSTER_WIDTH - 48, 186), radius=28, fill=PANEL_ALT, outline=LINE, width=2)
         draw.rounded_rectangle((POSTER_WIDTH // 2 - 42, 63, POSTER_WIDTH // 2 + 42, 70), radius=4, fill=ACCENT)
-        _draw_fa(draw, (POSTER_WIDTH // 2, 112), title, _font(43, bold=True), TEXT)
-        _draw_fa(draw, (POSTER_WIDTH // 2, 157), sub, _font(20), MUTED)
+        _draw_fa(draw, (POSTER_WIDTH // 2, 118), title, _font(43, bold=True), TEXT)
 
         y = header_height
         for (league_name, country), matches in grouped.items():
