@@ -1,3 +1,12 @@
 {
-  "sent_reports": {}
+  "sent_reports": {
+    "2026-12-08": {
+      "sent_pages": [
+        1,
+        2
+      ],
+      "image_count": 2,
+      "sent_at_utc": "2026-12-09T16:27:02+00:00"
+    }
+  }
 }
