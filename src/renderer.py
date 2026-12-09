@@ -142,7 +142,7 @@ def _team_logo(url: str | None, team_id: Any) -> Image.Image | None:
     try:
         with Image.open(path) as source:
             logo = source.convert("RGBA")
-            logo.thumbnail((66, 66), Image.Resampling.LANCZOS)
+            logo.thumbnail((132, 132), Image.Resampling.LANCZOS)
             return logo
     except OSError:
         path.unlink(missing_ok=True)
@@ -160,13 +160,13 @@ def _paste_team(
     name = str(team.get("name") or "Unknown")
     logo = _team_logo(team.get("logo"), team.get("id"))
     if side == "home":
-        logo_x = 922
-        name_x = 895
+        logo_x = 856
+        name_x = 829
         anchor = "rm"
         max_width = 285
     else:
         logo_x = 92
-        name_x = 180
+        name_x = 246
         anchor = "lm"
         max_width = 285
 
@@ -174,22 +174,22 @@ def _paste_team(
         y = center_y - logo.height // 2
         canvas.paste(logo, (logo_x, y), logo)
     else:
-        circle_x = logo_x + 33
-        draw.ellipse((circle_x - 27, center_y - 27, circle_x + 27, center_y + 27), fill="#263A52")
+        circle_x = logo_x + 66
+        draw.ellipse((circle_x - 54, center_y - 54, circle_x + 54, center_y + 54), fill="#263A52")
         initials = name[:1].upper() if name else "?"
-        draw.text((circle_x, center_y), initials, font=_font(23, bold=True), fill=TEXT, anchor="mm")
+        draw.text((circle_x, center_y), initials, font=_font(34, bold=True), fill=TEXT, anchor="mm")
 
     display_name = name if len(name) <= 27 else name[:25].rstrip() + "…"
-    team_font = _fit_font(draw, display_name, max_width, 25)
+    team_font = _fit_font(draw, display_name, max_width, 33)
     draw.text((name_x, center_y), display_name, font=team_font, fill=TEXT, anchor=anchor)
 
 
 def _match_card(canvas: Image.Image, item: dict[str, Any], kind: str, y: int) -> int:
     draw = ImageDraw.Draw(canvas)
     x0, x1 = 48, POSTER_WIDTH - 48
-    height = 112
+    height = 160
     draw.rounded_rectangle((x0, y, x1, y + height), radius=20, fill=PANEL, outline=LINE, width=2)
-    center_y = y + 49
+    center_y = y + 80
     teams = item.get("teams") or {}
     _paste_team(canvas, draw, teams.get("home") or {}, side="home", center_y=center_y)
     _paste_team(canvas, draw, teams.get("away") or {}, side="away", center_y=center_y)
@@ -201,7 +201,7 @@ def _match_card(canvas: Image.Image, item: dict[str, Any], kind: str, y: int) ->
         score, note = final_score(item)
         _draw_fa(draw, (540, center_y - (8 if note else 0)), score, _font(34, bold=True), ACCENT)
         if note:
-            _draw_fa(draw, (540, y + 88), note, _font(17), MUTED)
+            _draw_fa(draw, (540, y + 132), note, _font(17), MUTED)
 
     league = item.get("league") or {}
     round_name = league.get("round")
@@ -254,7 +254,7 @@ def render_report(
 
         header_height = 230
         group_header_height = 62
-        card_height = 112
+        card_height = 160
         gap = 14
         group_gaps = max(0, len(grouped) - 1) * 10
         height = header_height + len(page_items) * (card_height + gap) + len(grouped) * group_header_height + group_gaps + 40
