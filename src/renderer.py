@@ -167,19 +167,21 @@ def _paste_team(
     name = str(team.get("name") or "Unknown")
     logo = _team_logo(team.get("logo"), team.get("id"), size=logo_size)
 
-    # Keep the team/logo pair anchored to the outer side of each card.
+    # Move larger logos closer to the outer edge so team names keep enough room.
+    logo_inset = 132 - int(max(0, logo_size - 132) * 0.36)
     if side == "home":
-        logo_center_x = card_right - 132
+        logo_center_x = card_right - logo_inset
         logo_x = logo_center_x - logo_size // 2
         name_x = logo_x - int(16 * scale)
         anchor = "rm"
-        max_width = name_x - (POSTER_WIDTH // 2 + int(70 * scale))
+        max_width = name_x - (POSTER_WIDTH // 2 + int(50 * scale))
     else:
-        logo_center_x = card_left + 132
+        logo_center_x = card_left + logo_inset
         logo_x = logo_center_x - logo_size // 2
         name_x = logo_x + logo_size + int(16 * scale)
         anchor = "lm"
-        max_width = POSTER_WIDTH // 2 - int(70 * scale) - name_x
+        max_width = POSTER_WIDTH // 2 - int(50 * scale) - name_x
+    max_width = max(110, int(max_width))
 
     if logo:
         logo_y = center_y - logo.height // 2
@@ -204,8 +206,47 @@ def _paste_team(
             anchor="mm",
         )
 
-    team_font = _fit_font(draw, name, max(90, int(max_width)), int(33 * scale))
-    draw.text((name_x, center_y), name, font=team_font, fill=TEXT, anchor=anchor)
+    base_size = int(33 * scale)
+    words = name.split()
+    best_wrap: tuple[str, str, int] | None = None
+
+    # On tall cards, use two balanced lines for long club names instead of
+    # shrinking the name until it becomes smaller than on a compact card.
+    if scale >= 1.2 and len(words) > 1:
+        minimum_size = max(18, int(base_size * 0.74))
+        for split_at in range(1, len(words)):
+            first = " ".join(words[:split_at])
+            second = " ".join(words[split_at:])
+            for candidate_size in range(base_size, minimum_size - 1, -1):
+                candidate_font = _font(candidate_size, bold=True)
+                first_width = draw.textbbox((0, 0), first, font=candidate_font)[2]
+                second_width = draw.textbbox((0, 0), second, font=candidate_font)[2]
+                if first_width <= max_width and second_width <= max_width:
+                    if best_wrap is None or candidate_size > best_wrap[2]:
+                        best_wrap = (first, second, candidate_size)
+                    break
+
+    if best_wrap:
+        first, second, font_size = best_wrap
+        team_font = _font(font_size, bold=True)
+        line_offset = int(font_size * 0.56)
+        draw.text(
+            (name_x, center_y - line_offset),
+            first,
+            font=team_font,
+            fill=TEXT,
+            anchor=anchor,
+        )
+        draw.text(
+            (name_x, center_y + line_offset),
+            second,
+            font=team_font,
+            fill=TEXT,
+            anchor=anchor,
+        )
+    else:
+        team_font = _fit_font(draw, name, max_width, base_size)
+        draw.text((name_x, center_y), name, font=team_font, fill=TEXT, anchor=anchor)
 
 
 def _match_card(
