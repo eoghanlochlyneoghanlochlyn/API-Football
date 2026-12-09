@@ -36,24 +36,65 @@ def _load_state(kind: str) -> dict[str, Any]:
     return data
 
 
+def report_sent_pages(kind: str, report_date: str) -> set[int]:
+    """Return one-based poster page numbers already confirmed by Telegram."""
+    record = _load_state(kind)["sent_reports"].get(report_date, {})
+    if not isinstance(record, dict):
+        raise RuntimeError(f"Invalid report entry for {kind} {report_date}")
+    pages = record.get("sent_pages", [])
+    if not isinstance(pages, list) or any(
+        not isinstance(page, int) or page < 1 for page in pages
+    ):
+        raise RuntimeError(f"Invalid sent page list for {kind} {report_date}")
+    return set(pages)
+
+
 def report_was_sent(kind: str, report_date: str) -> bool:
-    """Return whether this report date has already been delivered successfully."""
-    return report_date in _load_state(kind)["sent_reports"]
+    """Return whether every poster page for this report date was delivered."""
+    record = _load_state(kind)["sent_reports"].get(report_date, {})
+    if not isinstance(record, dict):
+        raise RuntimeError(f"Invalid report entry for {kind} {report_date}")
+    image_count = record.get("image_count", 0)
+    return (
+        isinstance(image_count, int)
+        and image_count > 0
+        and len(report_sent_pages(kind, report_date)) >= image_count
+    )
 
 
-def mark_report_sent(
+def mark_report_pages_sent(
     kind: str,
     report_date: str,
     *,
+    page_numbers: list[int],
     image_count: int,
 ) -> None:
-    """Persist a report only after Telegram confirms the complete send operation."""
+    """Persist confirmed page deliveries, including partial multi-poster sends."""
+    if image_count < 1 or any(page < 1 or page > image_count for page in page_numbers):
+        raise ValueError("Invalid report page number or image count")
+
     path = _state_path(kind)
     state = _load_state(kind)
-    state["sent_reports"][report_date] = {
-        "sent_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "image_count": image_count,
-    }
+    record = state["sent_reports"].setdefault(report_date, {})
+    if not isinstance(record, dict):
+        raise RuntimeError(f"Invalid report entry for {kind} {report_date}")
+
+    previous_count = record.get("image_count")
+    if previous_count not in (None, image_count):
+        raise RuntimeError(
+            f"Poster count changed during a partial send for {kind} {report_date}; "
+            "review the state file before retrying."
+        )
+
+    pages = set(record.get("sent_pages", []))
+    pages.update(page_numbers)
+    record.update(
+        {
+            "sent_pages": sorted(pages),
+            "image_count": image_count,
+            "sent_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+    )
 
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = path.with_suffix(path.suffix + ".tmp")
