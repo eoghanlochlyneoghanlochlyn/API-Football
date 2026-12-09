@@ -49,15 +49,24 @@ def report_sent_pages(kind: str, report_date: str) -> set[int]:
     return set(pages)
 
 
-def report_was_sent(kind: str, report_date: str) -> bool:
-    """Return whether every poster page for this report date was delivered."""
+def report_image_count(kind: str, report_date: str) -> int | None:
+    """Return the expected number of pages from a previous partial send."""
     record = _load_state(kind)["sent_reports"].get(report_date, {})
     if not isinstance(record, dict):
         raise RuntimeError(f"Invalid report entry for {kind} {report_date}")
-    image_count = record.get("image_count", 0)
+    count = record.get("image_count")
+    if count is None:
+        return None
+    if not isinstance(count, int) or count < 1:
+        raise RuntimeError(f"Invalid image count for {kind} {report_date}")
+    return count
+
+
+def report_was_sent(kind: str, report_date: str) -> bool:
+    """Return whether every poster page for this report date was delivered."""
+    image_count = report_image_count(kind, report_date)
     return (
-        isinstance(image_count, int)
-        and image_count > 0
+        image_count is not None
         and len(report_sent_pages(kind, report_date)) >= image_count
     )
 
