@@ -363,7 +363,7 @@ def render_report(
                 y = _match_card(canvas, item, kind, y)
                 match_index += 1
                 if match_index < len(page_items):
-                    y += match_gap
+                    y = int(round(y + match_gap))
 
             if group_index < len(grouped) - 1:
                 y += group_gap
