@@ -23,14 +23,20 @@
 .
 ├── .github/workflows/daily-reports.yml
 ├── state/
-│   ├── src/
+│   ├── results.json
+│   └── fixtures.json
+├── src/
 │   ├── api_client.py
+│   ├── report_state.py
 │   ├── config.py
 │   ├── formatters.py
 │   ├── renderer.py
 │   ├── selector.py
 │   └── telegram.py
 ├── tests/
+│   ├── test_formatters.py
+│   ├── test_selector.py
+│   └── test_report_state.py
 ├── main.py
 ├── requirements.txt
 └── README.md
