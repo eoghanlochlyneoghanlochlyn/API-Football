@@ -373,14 +373,13 @@ def render_report(
     pages = _group_chunks(items)
     outputs: list[Path] = []
 
-    # Card size responds to the number of matches on this page. Any room that
-    # would previously have become a large inter-card gap is now used by the cards.
+    # Every page has the same height. The available content area is divided
+    # evenly between match cards, so fewer matches get taller cards and more
+    # matches get shorter cards without changing the poster dimensions.
     header_height = 205
     group_header_height = 62
     footer_space = 112
     target_poster_height = 3000
-    min_card_height = 180
-    max_card_height = 380
     match_gap = 10
     group_gap = 8
 
@@ -411,23 +410,19 @@ def render_report(
             + footer_space
         )
 
-        calculated_card_height = (
-            target_poster_height - non_card_height
-        ) // len(page_items)
-        card_height = max(
-            min_card_height,
-            min(max_card_height, calculated_card_height),
+        available_card_height = target_poster_height - non_card_height
+        card_height, extra_card_pixels = divmod(
+            available_card_height, len(page_items)
         )
 
-        # Six matches get substantially taller cards, larger logos and type.
-        # Twelve matches use compact cards, but keep the same small 10px gap.
-        scale = 1.0 + (card_height - min_card_height) / (
-            max_card_height - min_card_height
-        ) * 0.55
+        # Keep the visual scale within sensible limits even when a page has
+        # very few matches; the cards themselves still consume all available
+        # vertical space and the poster dimensions remain fixed.
+        scale = max(0.85, min(1.55, 1.0 + (card_height - 180) / 200 * 0.55))
         width_growth = (scale - 1.0) / 0.55
         card_margin = 48 - round(24 * width_growth)
 
-        poster_height = non_card_height + len(page_items) * card_height
+        poster_height = target_poster_height
         canvas = Image.new("RGB", (POSTER_WIDTH, poster_height), BACKGROUND)
         draw = ImageDraw.Draw(canvas)
 
@@ -493,12 +488,15 @@ def render_report(
             y += group_header_height
 
             for item in matches:
+                current_card_height = card_height + (
+                    1 if match_index < extra_card_pixels else 0
+                )
                 y = _match_card(
                     canvas,
                     item,
                     kind,
                     y,
-                    height=card_height,
+                    height=current_card_height,
                     margin=card_margin,
                     scale=scale,
                 )
