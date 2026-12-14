@@ -41,6 +41,7 @@ def test_el_salvador_inter_name_collision_is_rejected():
 def test_competition_requires_expected_country_for_ambiguous_league():
     assert is_included_competition({"name": "Premier League", "country": "England"})
     assert not is_included_competition({"name": "Premier League", "country": "Egypt"})
+    assert not is_included_competition({"name": "Premier League"})
 
 
 def test_fixtures_window_is_09_to_09_next_day():
