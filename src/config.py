@@ -61,24 +61,24 @@ COMPETITION_RULES = [
     {"names": ["FIFA Intercontinental Cup", "Intercontinental Cup"], "countries": ["World"]},
 ]
 
-# Priority teams retained from the BNJ configuration. Aliases cover common
-# provider naming variants; matching is done after accent/punctuation cleanup.
-PRIORITY_TEAM_ALIASES = {
-    "Liverpool": ["Liverpool", "Liverpool FC"],
-    "Arsenal": ["Arsenal", "Arsenal FC"],
-    "Manchester City": ["Manchester City", "Man City", "Manchester City FC"],
-    "Manchester United": ["Manchester United", "Man United", "Man Utd", "Manchester United FC"],
-    "Chelsea": ["Chelsea", "Chelsea FC"],
-    "Tottenham": ["Tottenham", "Tottenham Hotspur", "Tottenham Hotspur FC"],
-    "Juventus": ["Juventus", "Juventus FC"],
-    "AC Milan": ["AC Milan", "Milan"],
-    "Inter": ["Inter", "Inter Milan", "FC Internazionale Milano"],
-    "Bayern Munich": ["Bayern Munich", "FC Bayern München", "Bayern Munchen"],
-    "Borussia Dortmund": ["Borussia Dortmund", "Dortmund"],
-    "Paris Saint-Germain": ["Paris Saint-Germain", "Paris Saint Germain", "PSG"],
-    "Real Madrid": ["Real Madrid", "Real Madrid CF"],
-    "Barcelona": ["Barcelona", "FC Barcelona"],
-    "Atletico Madrid": ["Atletico Madrid", "Atlético Madrid", "Atletico de Madrid"],
+# API-Football team IDs are the sole identity key for priority clubs.
+# Names/aliases must never select a team: many unrelated clubs share short names.
+PRIORITY_TEAM_IDS = {
+    40,   # Liverpool
+    42,   # Arsenal
+    50,   # Manchester City
+    33,   # Manchester United
+    49,   # Chelsea
+    47,   # Tottenham Hotspur
+    496,  # Juventus
+    489,  # AC Milan
+    505,  # Inter
+    157,  # Bayern Munich
+    165,  # Borussia Dortmund
+    85,   # Paris Saint-Germain
+    541,  # Real Madrid
+    529,  # Barcelona
+    530,  # Atletico Madrid
 }
 
 PERSIAN_LEAGUE_NAMES = {
