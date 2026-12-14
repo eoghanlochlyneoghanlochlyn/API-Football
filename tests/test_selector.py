@@ -56,6 +56,14 @@ def test_fixtures_window_is_09_to_09_next_day():
 
 def test_results_include_only_selected_finished_games_on_the_given_day():
     items = [
+        {
+            "fixture": {"id": 99, "date": "2026-12-08T18:00:00+03:30", "status": {"short": "FT"}},
+            "league": {"name": "Primera Division", "country": "El Salvador"},
+            "teams": {
+                "home": {"id": 99999, "name": "Inter"},
+                "away": {"id": 99998, "name": "Unrelated FC"},
+            },
+        },
         fixture(1, "2026-12-08T19:00:00+03:30", status="FT"),
         fixture(2, "2026-12-08T20:00:00+03:30", league="Friendly", country="World", home="Unknown FC", away="Other FC", status="FT"),
         fixture(3, "2026-12-08T21:00:00+03:30", status="NS"),
