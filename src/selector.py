@@ -44,7 +44,7 @@ def is_included_competition(league: dict[str, Any] | None) -> bool:
         prefixes = {normalize_name(name) for name in rule.get("prefixes", [])}
         countries = {normalize_name(name) for name in rule["countries"]}
         name_matches = league_name in names or any(league_name.startswith(prefix + " ") for prefix in prefixes)
-        if name_matches and (not country or country in countries):
+        if name_matches and country in countries:
             return True
     return False
 
