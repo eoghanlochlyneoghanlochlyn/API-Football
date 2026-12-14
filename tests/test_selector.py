@@ -13,7 +13,10 @@ def fixture(fid, kickoff, league="Premier League", country="England", home="Live
     return {
         "fixture": {"id": fid, "date": kickoff, "status": {"short": status}},
         "league": {"name": league, "country": country},
-        "teams": {"home": {"name": home}, "away": {"name": away}},
+        "teams": {
+            "home": {"id": 40 if home == "Liverpool" else None, "name": home},
+            "away": {"id": 42 if away == "Arsenal" else None, "name": away},
+        },
     }
 
 
@@ -21,9 +24,18 @@ def test_normalize_removes_accents_and_punctuation():
     assert normalize_name("Atlético Madrid") == "atletico madrid"
 
 
-def test_priority_team_matches_alias():
-    assert is_priority_team({"name": "Man United"})
-    assert is_priority_team({"name": "Atletico Madrid"})
+def test_priority_team_matches_provider_id_not_display_name():
+    assert is_priority_team({"id": 33, "name": "Manchester United"})
+    assert is_priority_team({"id": 530, "name": "Atletico Madrid"})
+    assert not is_priority_team({"id": 99999, "name": "Inter"})
+    assert not is_priority_team({"name": "Inter"})
+    assert not is_priority_team({"id": None, "name": "Liverpool"})
+
+
+def test_el_salvador_inter_name_collision_is_rejected():
+    # The club name alone must never make an unrelated team eligible.
+    assert not is_priority_team({"id": 99999, "name": "Inter", "country": "El Salvador"})
+    assert is_priority_team({"id": 505, "name": "Inter"})
 
 
 def test_competition_requires_expected_country_for_ambiguous_league():
