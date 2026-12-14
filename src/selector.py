@@ -12,7 +12,7 @@ from src.config import (
     FIXTURES_WINDOW_HOURS,
     FIXTURES_WINDOW_START_HOUR,
     IRAN_TIMEZONE,
-    PRIORITY_TEAM_ALIASES,
+    PRIORITY_TEAM_IDS,
 )
 
 
@@ -23,17 +23,15 @@ def normalize_name(value: Any) -> str:
     return " ".join(text.split())
 
 
-_NORMALIZED_TEAM_ALIASES = {
-    normalize_name(alias)
-    for aliases in PRIORITY_TEAM_ALIASES.values()
-    for alias in aliases
-}
-
-
 def is_priority_team(team: dict[str, Any] | None) -> bool:
+    """Select priority clubs by API-Football identity, never by display name."""
     if not isinstance(team, dict):
         return False
-    return normalize_name(team.get("name")) in _NORMALIZED_TEAM_ALIASES
+    try:
+        team_id = int(team.get("id"))
+    except (TypeError, ValueError):
+        return False
+    return team_id in PRIORITY_TEAM_IDS
 
 
 def is_included_competition(league: dict[str, Any] | None) -> bool:
