@@ -1,22 +1,18 @@
 name: Daily Football Reports
 
 on:
-  schedule:
-    - cron: "30 4 * * *" # نتایج روز قبل - ساعت 08:00 ایران
-    - cron: "30 5 * * *" # برنامه بازی‌ها - ساعت 09:00 ایران
   workflow_dispatch:
 
 permissions:
   contents: write
 
-# Prevent overlapping scheduled/manual runs from racing on the delivery history.
+# Prevent overlapping manual runs from racing on the delivery history.
 concurrency:
   group: daily-reports-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   results:
-    if: github.event.schedule == '30 4 * * *' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     steps:
@@ -32,7 +28,6 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Send previous day results
-        if: github.event.schedule == '30 4 * * *' || github.event_name == 'workflow_dispatch'
         env:
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -64,7 +59,6 @@ jobs:
           exit 1
 
   fixtures:
-    if: github.event.schedule == '30 5 * * *' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     steps:
